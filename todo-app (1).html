@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My to-do list</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236a3fd9'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E">
+<meta name="claude:search" content="A simple to-do app. Type a task, add it to the list, and delete it when you are done.">
+<style>
+  :root { color-scheme: dark; --bg:#171029; --card:#241a3f; --text:#f1ecff; --accent:#b79cff; --on:#171029; --line:#41336a; box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { color-scheme: dark; --bg:#171029; --card:#241a3f; --text:#f1ecff; --accent:#b79cff; --on:#171029; --line:#41336a; }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --bg:#171029; --card:#241a3f; --text:#f1ecff; --accent:#b79cff; --on:#171029; --line:#41336a; }
+  * { box-sizing: border-box; }
+  body { margin:0; display:flex; flex-direction:column; min-height:100vh; background:linear-gradient(135deg, #0d0b1f, #2b1650, #0f2a4a) fixed; color:var(--text); font:1rem system-ui, sans-serif; }
+  main { display:flex; flex-direction:column; max-height:calc(100vh - 8rem); width:calc(100% - 2rem); max-width:28rem; margin:auto; padding:1.5rem; background:var(--card); border:1px solid var(--line); border-top:8px solid var(--accent); border-radius:20px; box-shadow:0 16px 40px rgba(60,30,130,.18); }
+  h1 { margin-top:0; text-align:center; color:var(--accent); }
+  form, li { display:flex; gap:.5rem; }
+  input { flex:1; min-width:0; padding:.65rem; font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  button { padding:.6rem .9rem; font:inherit; color:var(--on); background:var(--accent); border:0; border-radius:8px; cursor:pointer; }
+  ul { list-style:none; padding:0; min-height:0; overflow-y:auto; }
+  li { align-items:center; justify-content:space-between; margin-bottom:.6rem; padding:.6rem .8rem; background:var(--bg); border-radius:12px; }
+  li span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  li input[type=checkbox] { appearance:none; flex:none; display:grid; place-content:center; width:1.5rem; height:1.5rem; margin:0; padding:0; border:2px solid var(--accent); border-radius:50%; background:transparent; cursor:pointer; transition:background .2s; }
+  li input[type=checkbox]:checked { background:var(--accent); }
+  li input[type=checkbox]:checked::after { content:""; width:.35rem; height:.7rem; margin-top:-.15rem; border:solid var(--on); border-width:0 2px 2px 0; transform:rotate(45deg); }
+  ul { scrollbar-width:thin; scrollbar-color:var(--line) transparent; padding-right:.25rem; }
+  #undo, #clear { display:block; margin:.5rem auto 0; }
+  #filters { display:flex; justify-content:center; gap:.5rem; margin-top:1rem; }
+  #filters button { color:var(--text); background:transparent; border:1px solid var(--line); border-radius:999px; }
+  #filters button[aria-pressed="true"] { color:var(--on); background:var(--accent); border-color:var(--accent); }
+  ul[data-filter="pending"] li:has(input:checked), ul[data-filter="done"] li:not(:has(input:checked)) { display:none; }
+  li input:checked + span { text-decoration:line-through; opacity:.6; }
+  ul:not(:empty) + p { display:none; }
+  p { text-align:center; opacity:.7; }
+  li { overflow:hidden; animation:grow .6s ease; }
+  @keyframes grow { from { max-height:0; padding-top:0; padding-bottom:0; margin-bottom:0; opacity:0; } to { max-height:12rem; opacity:1; } }
+  @media (prefers-reduced-motion: reduce) { li { animation:none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>My to-do list</h1>
+  <form id="form">
+    <input id="task" placeholder="Write a task" aria-label="Task" required>
+    <button>Add</button>
+  </form>
+  <div id="filters">
+    <button type="button" data-show="all" aria-pressed="true">All</button>
+    <button type="button" data-show="pending" aria-pressed="false">Pending</button>
+    <button type="button" data-show="done" aria-pressed="false">Done</button>
+  </div>
+  <ul id="list"></ul><p>No tasks yet. Add your first one.</p><p id="count"></p><button id="clear" type="button">Clear completed</button><button id="undo" type="button" hidden>Undo delete</button>
+</main>
+<script>
+  const form = document.getElementById('form');
+  const input = document.getElementById('task');
+  const list = document.getElementById('list');
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+
+    addTask(text);
+    filters[0].click();
+    save();
+    input.value = '';
+  });
+
+  const count = document.getElementById('count');
+  const undo = document.getElementById('undo');
+  const deleted = [];
+
+  document.getElementById('clear').addEventListener('click', () => {
+    list.querySelectorAll('input:checked').forEach((check) => {
+      const item = check.closest('li');
+      deleted.push([item, item.nextSibling]);
+      item.remove();
+    });
+    undo.hidden = deleted.length === 0;
+    save();
+  });
+
+  const filters = document.querySelectorAll('#filters button');
+  filters.forEach((button) => button.addEventListener('click', () => {
+    list.dataset.filter = button.dataset.show;
+    filters.forEach((other) => other.setAttribute('aria-pressed', other === button));
+  }));
+
+  function updateCount() {
+    const left = list.querySelectorAll('input:not(:checked)').length;
+    count.textContent = left + (left === 1 ? ' task left' : ' tasks left');
+  }
+
+  undo.addEventListener('click', () => {
+    const [item, next] = deleted.pop();
+    list.insertBefore(item, next && next.parentNode === list ? next : null);
+    undo.hidden = deleted.length === 0;
+    save();
+  });
+
+  function addTask(text, done = false) {
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = done;
+    check.setAttribute('aria-label', 'Done');
+    check.addEventListener('change', save);
+
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = text;
+
+    const remove = document.createElement('button');
+    remove.textContent = 'Delete';
+    remove.addEventListener('click', () => {
+      deleted.push([item, item.nextSibling]);
+      item.remove();
+      undo.hidden = false;
+      save();
+    });
+
+    const edit = document.createElement('button');
+    edit.textContent = 'Edit';
+    let before = text;
+    edit.addEventListener('click', () => {
+      if (label.isContentEditable) {
+        label.contentEditable = 'false';
+        label.textContent = label.textContent.trim() || before;
+        edit.textContent = 'Edit';
+        save();
+      } else {
+        before = label.textContent;
+        label.contentEditable = 'true';
+        edit.textContent = 'Save';
+        label.focus();
+      }
+    });
+    label.addEventListener('keydown', (event) => {
+      if (label.isContentEditable && event.key === 'Enter') {
+        event.preventDefault();
+        edit.click();
+      }
+    });
+
+    item.append(check, label, edit, remove);
+    list.append(item);
+    item.addEventListener('animationend', () => { list.scrollTop = list.scrollHeight; }, { once: true });
+  }
+
+  function save() {
+    updateCount();
+    const tasks = [...list.children].map((li) => ({
+      text: li.querySelector('span').textContent,
+      done: li.querySelector('input').checked
+    }));
+    try { localStorage.setItem('tasks', JSON.stringify(tasks)); } catch (error) {}
+  }
+
+  try {
+    JSON.parse(localStorage.getItem('tasks') || '[]').forEach((task) => {
+      if (typeof task === 'string') addTask(task);
+      else addTask(task.text, task.done);
+    });
+  } catch (error) {}
+  updateCount();
+</script>
+</body>
+</html>
